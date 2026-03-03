@@ -1,0 +1,1799 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stardust Engine: Phantom Plume & Divine Fireworks</title>
+    <!-- 引入 Three.js ES 模块映射 -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.158.0/examples/jsm/"
+            }
+        }
+    </script>
+    <style>
+        :root {
+            --accent: #ff66b2; 
+            --bg: #020205; 
+            --panel: rgba(10, 5, 8, 0.4); 
+        }
+
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            background-color: var(--bg);
+            overflow: hidden;
+            font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Microsoft YaHei", sans-serif;
+            touch-action: none;
+            user-select: none;
+            color: #fff;
+        }
+
+        /* 3D WebGL 容器，层级在底层 */
+        #three-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            display: none; 
+            background-color: #030008;
+        }
+
+        /* 2D Canvas 容器，层级在 WebGL 之上 */
+        #canvas {
+            display: block;
+            position: absolute;
+            top: 0;
+            left: 0;
+            z-index: 1;
+            transition: filter 0.8s ease; 
+        }
+
+        .cursor-dot {
+            position: fixed;
+            top: 0; left: 0;
+            width: 4px; height: 4px;
+            background: var(--accent);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 101;
+            transform: translate(-50%, -50%);
+            box-shadow: 0 0 10px var(--accent);
+            transition: background-color 0.3s, box-shadow 0.3s;
+        }
+        .cursor-ring {
+            position: fixed;
+            top: 0; left: 0;
+            width: 40px; height: 40px;
+            border: 1px solid rgba(255, 100, 180, 0.4);
+            border-radius: 50%;
+            pointer-events: none;
+            z-index: 100;
+            transform: translate(-50%, -50%);
+            transition: width 0.2s, height 0.2s, border-color 0.2s, box-shadow 0.3s;
+        }
+
+        .vignette {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 2;
+            background: radial-gradient(circle at center, transparent 30%, rgba(0,0,0,0.95) 100%);
+            box-shadow: inset 0 0 120px rgba(0,0,0,0.9);
+            transition: opacity 0.5s;
+        }
+
+        .sidebar {
+            position: fixed;
+            top: 50%;
+            left: 0;
+            transform: translateY(-50%) translateX(-100%);
+            background: var(--panel);
+            backdrop-filter: blur(30px);
+            -webkit-backdrop-filter: blur(30px);
+            border: 1px solid rgba(255, 100, 180, 0.1);
+            border-left: none;
+            border-radius: 0 24px 24px 0;
+            padding: 20px 15px; 
+            width: 130px; 
+            display: flex;
+            flex-direction: column;
+            gap: 12px; 
+            z-index: 50;
+            transition: transform 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+            box-shadow: 20px 0 50px rgba(0,0,0,0.8);
+        }
+
+        .sidebar.open {
+            transform: translateY(-50%) translateX(0);
+        }
+
+        .toggle-btn {
+            position: absolute;
+            top: 50%;
+            right: -28px;
+            transform: translateY(-50%);
+            width: 28px;
+            height: 90px;
+            background: rgba(10, 5, 8, 0.3);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(0, 255, 255, 0.1);
+            border-left: none;
+            border-radius: 0 14px 14px 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: rgba(255, 100, 150, 0.5);
+            cursor: pointer;
+            transition: all 0.3s;
+            font-size: 10px;
+        }
+
+        .sidebar:hover .toggle-btn, .toggle-btn:hover {
+            color: #fff;
+            background: rgba(255, 100, 150, 0.2);
+        }
+
+        .btn, .mode-btn {
+            background: rgba(255,255,255,0.03);
+            border: 1px solid rgba(255,255,255,0.08);
+            color: rgba(255,255,255,0.6);
+            padding: 10px 8px; 
+            border-radius: 18px;
+            font-size: 12px; 
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            letter-spacing: 1px; 
+            text-align: center;
+            width: 100%;
+            box-sizing: border-box;
+            white-space: nowrap;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 6px; 
+        }
+
+        .btn:hover, .mode-btn:hover { 
+            background: rgba(255,255,255,0.12); 
+            color: #fff; 
+            border-color: rgba(255,100,180,0.4);
+        }
+        
+        .mode-btn.active {
+            background: rgba(255, 100, 180, 0.15);
+            border-color: #ff66b2;
+            color: #ff66b2;
+            box-shadow: 0 0 25px rgba(255,100,180,0.25);
+        }
+
+        .divider {
+            width: 100%;
+            height: 1px;
+            background: rgba(255,255,255,0.1);
+            margin: 2px 0;
+        }
+
+        /* 音乐可视化与内置歌单 */
+        .visualizer {
+            display: flex;
+            align-items: center; 
+            justify-content: center;
+            gap: 3px;
+            height: 14px;
+        }
+        .v-bar {
+            width: 3px;
+            height: 4px;
+            background: #ff66b2;
+            border-radius: 2px;
+            transition: height 0.05s;
+            box-shadow: 0 0 5px rgba(255,100,180,0.5);
+        }
+
+        .playlist-title {
+            font-size: 10px;
+            color: rgba(255,255,255,0.3);
+            text-align: center;
+            letter-spacing: 2px;
+            margin: -2px 0;
+        }
+        
+        .playlist-container {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .song-item {
+            font-size: 11px;
+            color: rgba(255,255,255,0.5);
+            cursor: pointer;
+            padding: 6px 0;
+            border-radius: 8px;
+            text-align: center;
+            transition: all 0.3s;
+            background: rgba(255,255,255,0.01);
+            border: 1px solid transparent;
+            letter-spacing: 1px;
+        }
+
+        .song-item:hover {
+            background: rgba(255,255,255,0.08);
+            color: #fff;
+        }
+
+        .song-item.playing {
+            color: #00ffff;
+            background: rgba(0, 255, 255, 0.08);
+            border-color: rgba(0, 255, 255, 0.2);
+            text-shadow: 0 0 8px rgba(0, 255, 255, 0.5);
+        }
+        
+        .status-pill {
+            position: absolute;
+            top: 40px;
+            left: 50%;
+            transform: translateX(-50%) translateY(-20px);
+            background: rgba(30, 10, 15, 0.6);
+            padding: 8px 20px;
+            border-radius: 20px;
+            color: #ff66b2;
+            font-size: 12px;
+            letter-spacing: 1px;
+            opacity: 0;
+            transition: all 0.3s;
+            pointer-events: none;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255,100,180,0.2);
+            text-transform: uppercase;
+        }
+        .status-pill.visible {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
+    </style>
+</head>
+<body>
+
+<div class="vignette" id="vignetteLayer"></div>
+<div class="cursor-dot" id="cursorDot"></div>
+<div class="cursor-ring" id="cursorRing"></div>
+
+<div class="status-pill" id="statusPill">SYSTEM READY</div>
+
+<div class="sidebar" id="sidebar">
+    <div class="toggle-btn" onclick="toggleSidebar()">▶</div>
+    
+    <button class="btn" onclick="document.getElementById('musicInput').click()">
+        <div class="visualizer" id="visualizer">
+            <div class="v-bar"></div><div class="v-bar"></div><div class="v-bar"></div>
+        </div>
+        自定义注入
+    </button>
+
+    <div class="divider"></div>
+    <div class="playlist-title">内置频段</div>
+    <div class="playlist-container" id="playlist">
+        <!-- JS 动态渲染歌单 -->
+    </div>
+    
+    <div class="divider"></div>
+    
+    <button class="mode-btn active" onclick="setMode('SILK', this)">雨落烟花</button> 
+    <button class="mode-btn" onclick="setMode('BAOXIANG', this)">宝相花影</button>
+    <button class="mode-btn" onclick="setMode('CYMATICS', this)">共振曼陀罗</button>
+    <button class="mode-btn" onclick="setMode('MEMORY', this)">记忆光点</button>
+</div>
+
+<input type="file" id="musicInput" accept="audio/*" style="display:none" onchange="handleMusic(this.files)">
+<audio id="audioElement" style="display:none"></audio>
+
+<!-- 双引擎容器 -->
+<div id="three-container"></div>
+<canvas id="canvas"></canvas>
+
+<!-- ================= 主引擎 (2D) ================= -->
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const statusPill = document.getElementById('statusPill');
+    const vignetteLayer = document.getElementById('vignetteLayer');
+    const cursorDot = document.getElementById('cursorDot');
+    const cursorRing = document.getElementById('cursorRing');
+    const audioElement = document.getElementById('audioElement');
+    const sidebar = document.getElementById('sidebar');
+    const vBars = document.querySelectorAll('.v-bar');
+
+    let width, height;
+
+    let silkParticles = [];    
+    let fireworkParticles = []; 
+    let shockwaves = [];       
+    let bxParticles = [];      
+    let cymaticsDusts = [];    
+    let raindrops = [];
+    let ripples = [];          
+    let mouseTrails = [];      
+    
+    const SILK_COUNT = 15000;
+    const BX_COUNT = 2000;
+    
+    let currentMode = 'SILK'; 
+    let time = 0;
+    let isDragging = false;
+    let mouse = { x: -1000, y: -1000, vx: 0, vy: 0 }; 
+
+    let audioContext, analyser, dataArray;
+    let audioReady = false;
+    let bassEnergy = 0, celloEnergy = 0, midEnergy = 0, highEnergy = 0, ambientEnergy = 0; 
+    let kickImpulse = 0, highImpulse = 0, virtualBeat = 0; 
+
+    // --- 内置歌单系统 ---
+    const playlist = [
+        { title: "01 溯游", src: "./music/song1.mp3" },
+        { title: "02 极昼", src: "./music/song2.mp3" },
+        { title: "03 渊泉", src: "./music/song3.mp3" },
+        { title: "04 脉冲", src: "./music/song4.mp3" },
+        { title: "05 彼岸", src: "./music/song5.mp3" }
+    ];
+    let currentSongIndex = -1;
+
+    function renderPlaylist() {
+        const playlistEl = document.getElementById('playlist');
+        playlistEl.innerHTML = '';
+        playlist.forEach((song, index) => {
+            const el = document.createElement('div');
+            el.className = 'song-item' + (index === currentSongIndex ? ' playing' : '');
+            el.innerText = song.title;
+            el.onclick = () => playBuiltInSong(index);
+            playlistEl.appendChild(el);
+        });
+    }
+
+    function playBuiltInSong(index) {
+        if (currentSongIndex === index && !audioElement.paused) {
+            audioElement.pause();
+            return; // 再次点击暂停
+        }
+        
+        currentSongIndex = index;
+        const song = playlist[index];
+        audioElement.src = song.src;
+        
+        // 尝试播放，处理本地测试时因为无服务器引发的跨域报错
+        audioElement.play().then(() => {
+            setupAudio();
+            showStatus("已接入: " + song.title);
+            renderPlaylist();
+        }).catch(err => {
+            console.error("播放失败:", err);
+            showStatus("部署网站后方可加载本地曲目");
+            currentSongIndex = -1;
+            renderPlaylist();
+        });
+    }
+
+    // 自动播放下一首
+    audioElement.addEventListener('ended', () => {
+        if (currentSongIndex >= 0) {
+            let nextIndex = (currentSongIndex + 1) % playlist.length;
+            playBuiltInSong(nextIndex);
+        }
+    });
+    
+    let baoxiangState = 0;
+    let lastStateChangeTime = 0;
+    let bxParams = { layerDens: 0.015, spiral: 0.0, waveAmp: 1.8, gridInfluence: 0.0 };
+    let bxTarget = { petals: 8, layerDens: 0.015, spiral: 0.0, waveAmp: 1.8, gridInfluence: 0.2 };
+    const bxPatterns = [
+        { name: "八角莲华", petals: 8, layerDens: 0.012, spiral: 0.05, waveAmp: 1.8, gridInfluence: 0.1 },
+        { name: "盛唐坛城", petals: 16, layerDens: 0.025, spiral: 0.2, waveAmp: 2.2, gridInfluence: 0.8 }, 
+        { name: "梵音圆相", petals: 32, layerDens: 0.006, spiral: 0.0, waveAmp: 1.0, gridInfluence: 0.05 },  
+        { name: "六字真言", petals: 6, layerDens: 0.018, spiral: 1.5, waveAmp: 3.0, gridInfluence: 0.0 },
+        { name: "千佛织锦", petals: 12, layerDens: 0.035, spiral: -0.1, waveAmp: 1.2, gridInfluence: 1.0 } 
+    ];
+
+    let cymaticsState = 0;
+    let lastCymaticsChangeTime = 0;
+    let cymaticsParams = { n: 3, m: 2 };
+    let cymaticsTarget = { n: 3, m: 2 }; 
+    let cymaticsFlash = 0; 
+    let cymaticsBurstTime = 0; 
+    const cymaticsPatterns = [
+        { n: 3, m: 2 },  { n: 5, m: 1 },  { n: 4, m: 4 },  { n: 6, m: 2 },  
+        { n: 2, m: 7 },  { n: 1, m: 5 },  { n: 3, m: 6 },  { n: 7, m: 3 }   
+    ];
+
+    let RAIN_CONFIG = { enabled: true, intensity: 0.2, rippleForce: 0.3, rippleRadius: 160, rippleLife: 0.01 };
+
+    function toggleSidebar() {
+        sidebar.classList.toggle('open');
+        sidebar.querySelector('.toggle-btn').innerText = sidebar.classList.contains('open') ? '◀' : '▶';
+    }
+    document.addEventListener('mousedown', (e) => {
+        if (!sidebar.contains(e.target) && sidebar.classList.contains('open')) toggleSidebar();
+    });
+    function showStatus(msg) {
+        statusPill.innerText = msg; statusPill.classList.add('visible');
+        setTimeout(() => statusPill.classList.remove('visible'), 2500);
+    }
+
+    function getPointerPos(e) {
+        if (e.touches && e.touches.length > 0) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        return { x: e.clientX || 0, y: e.clientY || 0 };
+    }
+    function handlePointerDown(e) {
+        if(e.target.closest('.sidebar') || e.target.closest('.widget-bar')) return;
+        isDragging = true;
+        cursorRing.style.width = '30px'; cursorRing.style.height = '30px';
+        cursorRing.style.borderColor = '#ff0055'; cursorDot.style.background = '#ff0055';
+        
+        // 隔离：若处在 3D 模式，不触发 2D 交互爆炸
+        if (currentMode === 'MEMORY') return;
+        
+        let pos = getPointerPos(e); mouse.x = pos.x; mouse.y = pos.y;
+        if (currentMode === 'SILK') {
+            createFirework(pos.x, pos.y, 2.0); 
+        } else if (RAIN_CONFIG.enabled) {
+            ripples.push({ x: pos.x, y: pos.y, r: 0, life: 1.0, maxR: 200, force: 2.0 });
+        }
+    }
+    function handlePointerUp() {
+        isDragging = false;
+        cursorRing.style.width = '40px'; cursorRing.style.height = '40px';
+        cursorRing.style.borderColor = 'rgba(0, 255, 255, 0.3)'; cursorDot.style.background = '#00ffff';
+    }
+    function handlePointerMove(e) {
+        let pos = getPointerPos(e);
+        mouse.vx = pos.x - mouse.x; 
+        mouse.vy = pos.y - mouse.y;
+        mouse.x = pos.x; 
+        mouse.y = pos.y;
+        
+        cursorDot.style.left = pos.x + 'px'; cursorDot.style.top = pos.y + 'px';
+        setTimeout(() => { cursorRing.style.left = pos.x + 'px'; cursorRing.style.top = pos.y + 'px'; }, 50);
+
+        let dist = Math.sqrt(mouse.vx*mouse.vx + mouse.vy*mouse.vy);
+        // 隔离：若处在 3D 模式，不生成 2D 星尘云雾，避免重叠
+        if (currentMode !== 'MEMORY' && dist > 1 && dist < 500) {
+            let count = Math.min(dist / 4, 4); 
+            for(let i = 0; i < count; i++) {
+                let type = Math.random() > 0.65 ? 'spark' : 'fog'; 
+                let h = 160 + Math.random() * 60; 
+                mouseTrails.push({
+                    x: pos.x - mouse.vx * (i/count) + (Math.random()-0.5)*15,
+                    y: pos.y - mouse.vy * (i/count) + (Math.random()-0.5)*15,
+                    vx: mouse.vx * 0.06 + (Math.random()-0.5)*2.5,
+                    vy: mouse.vy * 0.06 + (Math.random()-0.5)*2.5,
+                    life: 1.0,
+                    decay: type === 'fog' ? (0.01 + Math.random()*0.015) : (0.02 + Math.random()*0.03),
+                    size: type === 'fog' ? (Math.random()*6 + 5) : (Math.random()*0.8 + 0.2), 
+                    h: h,
+                    type: type,
+                    noise: Math.random() * Math.PI * 2 
+                });
+            }
+            if (mouseTrails.length > 300) mouseTrails.splice(0, mouseTrails.length - 300); 
+        }
+    }
+    
+    window.addEventListener('mousedown', handlePointerDown);
+    window.addEventListener('mouseup', handlePointerUp);
+    window.addEventListener('mousemove', handlePointerMove);
+    window.addEventListener('touchstart', handlePointerDown, {passive: true});
+    window.addEventListener('touchend', handlePointerUp, {passive: true});
+    window.addEventListener('touchmove', handlePointerMove, {passive: true});
+
+    // --- 引擎热切换 ---
+    window.setMode = function(mode, btn) {
+        currentMode = mode;
+        document.querySelectorAll('.mode-btn').forEach(b => b.classList.remove('active'));
+        if(btn) btn.classList.add('active');
+        
+        const threeContainer = document.getElementById('three-container');
+
+        if (mode === 'MEMORY') {
+            canvas.style.display = 'none'; // 隐藏 2D 层，交出交互权
+            threeContainer.style.display = 'block'; // 唤醒 3D 物理引擎
+            if (window.initMemoryMode) window.initMemoryMode();
+            RAIN_CONFIG.enabled = false;
+        } else {
+            canvas.style.display = 'block'; // 恢复 2D
+            threeContainer.style.display = 'none'; // 冻结 3D
+            if (window.disableMemoryControls) window.disableMemoryControls();
+            
+            if (mode === 'SILK') {
+                RAIN_CONFIG.enabled = true; 
+                canvas.style.filter = 'saturate(2.0) contrast(1.2) brightness(1.2)';
+                initFireworks(); 
+            } else {
+                RAIN_CONFIG.enabled = true; 
+                canvas.style.filter = 'saturate(1.5) contrast(1.15)';
+            }
+            ctx.fillStyle = '#020205'; ctx.fillRect(0, 0, width, height);
+        }
+
+        const modeNames = {
+            'SILK': '雨落烟花',
+            'BAOXIANG': '宝相花影',
+            'CYMATICS': '共振曼陀罗',
+            'MEMORY': '记忆光点'
+        };
+        showStatus(modeNames[mode] + " 已就绪");
+    };
+
+    window.handleMusic = function(files) {
+        if (!files.length) return;
+        
+        // 当用户自主上传音乐时，取消内置播放列表的激活状态
+        currentSongIndex = -1;
+        renderPlaylist();
+        
+        audioElement.src = URL.createObjectURL(files[0]);
+        audioElement.onloadedmetadata = () => { 
+            audioElement.loop = true; // 上传单曲默认循环
+            audioElement.play(); 
+            setupAudio(); 
+            showStatus("自定义频段已接管"); 
+        };
+    };
+    
+    function setupAudio() {
+        if (audioReady) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioContext = new AC();
+        const src = audioContext.createMediaElementSource(audioElement);
+        analyser = audioContext.createAnalyser();
+        analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.85;
+        dataArray = new Uint8Array(analyser.frequencyBinCount);
+        src.connect(analyser); analyser.connect(audioContext.destination);
+        audioReady = true;
+    }
+    
+    function updateAudioData() {
+        if (audioReady && !audioElement.paused) {
+            analyser.getByteFrequencyData(dataArray);
+            let b=0, c=0, m=0, h=0;
+            for(let i=0; i<4; i++) b += dataArray[i];      
+            for(let i=4; i<16; i++) c += dataArray[i];     
+            for(let i=16; i<120; i++) m += dataArray[i];   
+            for(let i=120; i<350; i++) h += dataArray[i];  
+            
+            let rb = (b/4)/255, rc = (c/12)/255, rm = (m/104)/255, rh = (h/230)/255;
+            
+            bassEnergy += (rb - bassEnergy) * 0.3; 
+            celloEnergy += (rc - celloEnergy) * 0.12; 
+            midEnergy += (rm - midEnergy) * 0.2; 
+            highEnergy += (rh - highEnergy) * 0.2;
+            
+            ambientEnergy = (celloEnergy * 0.6 + midEnergy * 0.3 + highEnergy * 0.1);
+            
+            if (rb > bassEnergy * 1.2 && rb > 0.3) kickImpulse = 1.0; 
+            if (rh > highEnergy * 1.3 && rh > 0.2) highImpulse = 1.0;
+        } else {
+            bassEnergy *= 0.95; celloEnergy *= 0.95; midEnergy *= 0.95; ambientEnergy *= 0.95;
+            if (Math.random() < 0.005) virtualBeat = 1.0;
+        }
+        kickImpulse *= 0.78; highImpulse *= 0.82; virtualBeat *= 0.92;
+        
+        if(vBars.length) {
+            vBars[0].style.height = Math.max(4, Math.min(14, bassEnergy * 14)) + 'px';
+            vBars[1].style.height = Math.max(4, Math.min(14, celloEnergy * 14)) + 'px'; 
+            vBars[2].style.height = Math.max(4, Math.min(14, highEnergy * 14)) + 'px';
+        }
+    }
+
+    function initFireworks() {
+        fireworkParticles = []; 
+        shockwaves = [];
+        setTimeout(() => createFirework(width * 0.5, height * 0.35, 1.2), 600);
+    }
+
+    function createFirework(x, y, scale = 1.0) {
+        const palette = [
+            { h: 175, s: 100, l: 60 }, { h: 220, s: 100, l: 65 }, 
+            { h: 280, s: 90,  l: 70 }, { h: 45,  s: 100, l: 75 }  
+        ];
+        shockwaves.push({ x: x, y: y, radius: 0, maxRadius: 250 * scale, life: 1.0 }); 
+        
+        let count = 80 + Math.floor(Math.random() * 40);
+        let mainColor = palette[Math.floor(Math.random() * palette.length)];
+
+        for (let i = 0; i < count; i++) {
+            let angle = Math.random() * Math.PI * 2;
+            let speed = (Math.random() * 6 + 4) * scale;
+            let color = (Math.random() > 0.85) ? palette[Math.floor(Math.random()*palette.length)] : mainColor;
+
+            fireworkParticles.push({
+                x: x, y: y, prevX: x, prevY: y, 
+                vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+                h: color.h + (Math.random() - 0.5) * 15, s: color.s, l: color.l,
+                life: 1.0, decay: Math.random() * 0.01 + 0.008, 
+                size: Math.random() * 2 + 1, gravity: 0.18, friction: 0.93 
+            });
+        }
+    }
+
+    function initSilkParticles() {
+        silkParticles = [];
+        for (let i = 0; i < SILK_COUNT; i++) {
+            let rand = Math.random();
+            let h, s, l;
+            if (rand < 0.5) { h = 180 + Math.random()*20; s=90; l=50; } 
+            else if (rand < 0.75) { h = 150 + Math.random()*30; s=80; l=45; } 
+            else if (rand < 0.9) { h = 260 + Math.random()*40; s=85; l=60; } 
+            else { h = 45 + Math.random()*15; s=100; l=65; }
+
+            silkParticles.push({
+                x: Math.random() * width, y: Math.random() * height,
+                prevX: 0, prevY: 0, vx: 0, vy: 0,
+                baseSpeed: Math.random() * 1.2 + 0.3, 
+                h: h, s: s, l: l, baseAlpha: 0.15,
+                life: Math.random() * 100, maxLife: 100 + Math.random() * 200,
+                noiseOffset: Math.random() * Math.PI * 2, energy: 0
+            });
+            silkParticles[i].prevX = silkParticles[i].x; silkParticles[i].prevY = silkParticles[i].y;
+        }
+    }
+
+    function initBxParticles() {
+        bxParticles = [];
+        const palette = [ 
+            {h:205,s:95,l:55,gh:200,gl:85,id:'azurite'}, 
+            {h:168,s:90,l:50,gh:158,gl:82,id:'malachite'}, 
+            {h:4,s:95,l:60,gh:12,gl:88,id:'cinnabar'}, 
+            {h:46,s:100,l:65,gh:52,gl:90,id:'gold'} 
+        ];
+        for (let i = 0; i < BX_COUNT; i++) {
+            let rand = Math.random();
+            let c = (rand<0.3)?palette[0]:(rand<0.7?palette[1]:(rand<0.88?palette[2]:palette[3]));
+            bxParticles.push({
+                x: Math.random()*width, y: Math.random()*height, prevX:0, prevY:0, vx:0, vy:0,
+                baseSpeed: Math.random()*1.2+0.5, cid: c.id,
+                cStr: `hsla(${c.h}, ${c.s}%, ${c.l}%, 0.45)`, gStr: `hsla(${c.gh}, 100%, ${c.gl}%, 0.95)`,
+                life: Math.random()*100, maxLife: 120+Math.random()*180, wrapped: false
+            });
+        }
+    }
+
+    function initDefaultScene() {
+        ctx.fillStyle = '#020205'; ctx.fillRect(0, 0, width, height);
+        initSilkParticles(); initBxParticles(); initFireworks();
+        renderPlaylist(); // 渲染歌单 UI
+        setMode('SILK', document.querySelector('.mode-btn.active'));
+        setTimeout(() => { if(!isDragging) sidebar.classList.add('open'); setTimeout(()=>sidebar.classList.remove('open'), 3000); }, 500);
+    }
+
+    function drawMouseTrail() {
+        if (mouseTrails.length === 0) return;
+        ctx.globalCompositeOperation = 'screen';
+        
+        for(let i = mouseTrails.length - 1; i >= 0; i--) {
+            let p = mouseTrails[i];
+            
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vx *= 0.92; 
+            p.vy *= 0.92;
+            
+            p.vx += Math.sin(time * 5 + p.noise) * 0.3;
+            p.vy += Math.cos(time * 5 + p.noise) * 0.3;
+
+            if (p.type === 'fog') {
+                p.vy -= 0.3; 
+                p.size += 0.5; 
+            }
+
+            p.life -= p.decay;
+
+            if(p.life <= 0) {
+                mouseTrails.splice(i, 1);
+                continue;
+            }
+
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, Math.max(0.1, p.size), 0, Math.PI*2);
+            
+            if (p.type === 'fog') {
+                ctx.fillStyle = `hsla(${p.h}, 90%, 60%, ${p.life * 0.025})`;
+                ctx.fill();
+            } else {
+                let flash = Math.abs(Math.sin(p.life * 15 + p.noise));
+                ctx.fillStyle = `hsla(${p.h}, 100%, 85%, ${p.life * flash * 0.5})`;
+                ctx.shadowColor = `hsla(${p.h}, 100%, 60%, ${p.life * 0.3})`;
+                ctx.shadowBlur = 4;
+                ctx.fill();
+                ctx.shadowBlur = 0; 
+            }
+        }
+        ctx.globalAlpha = 1.0;
+    }
+
+    function drawRainAndRipples() {
+        if (Math.random() < RAIN_CONFIG.intensity) {
+            raindrops.push({ x: Math.random()*width, y: -50, vx: (Math.random()-0.5)*1, vy: Math.random()*5+10, len: Math.random()*20+10 });
+        }
+        ctx.strokeStyle = 'rgba(220, 230, 255, 0.08)'; ctx.lineWidth = 1; ctx.beginPath();
+        for (let i = raindrops.length - 1; i >= 0; i--) {
+            let r = raindrops[i]; r.x += r.vx; r.y += r.vy; ctx.moveTo(r.x, r.y); ctx.lineTo(r.x-r.vx*2, r.y-r.len);
+            if (r.y > height || (r.y>height/2 && Math.random()<0.02)) {
+                ripples.push({ x: r.x, y: r.y, r: 0, life: 1.0, maxR: RAIN_CONFIG.rippleRadius, force: RAIN_CONFIG.rippleForce });
+                raindrops.splice(i, 1);
+            }
+        }
+        ctx.stroke();
+        for (let i = ripples.length - 1; i >= 0; i--) {
+            let rip = ripples[i]; rip.r += 1.0; rip.life -= RAIN_CONFIG.rippleLife;
+            if (rip.life <= 0) { ripples.splice(i, 1); continue; }
+            ctx.beginPath(); ctx.strokeStyle = `rgba(200, 255, 255, ${rip.life * 0.1})`;
+            ctx.arc(rip.x, rip.y, rip.r, 0, Math.PI*2); ctx.stroke();
+        }
+    }
+
+    function drawSilk() {
+        let pwr = bassEnergy + kickImpulse; 
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(5, 8, 15, ${0.1 + pwr * 0.05})`; 
+        ctx.fillRect(0, 0, width, height);
+
+        if (RAIN_CONFIG.enabled) {
+            drawRainAndRipples();
+            
+            if (Math.random() < 0.015) {
+                let fx = width * 0.1 + Math.random() * width * 0.8;
+                let fy = height * 0.1 + Math.random() * height * 0.4;
+                let fScale = Math.random() * 0.6 + 0.4; 
+                createFirework(fx, fy, fScale);
+            }
+            
+            ctx.globalCompositeOperation = 'lighter'; 
+            for (let i = fireworkParticles.length - 1; i >= 0; i--) {
+                let s = fireworkParticles[i];
+                s.prevX = s.x; s.prevY = s.y;
+                s.vx *= s.friction; s.vy *= s.friction; s.vy += s.gravity;  
+                s.x += s.vx; s.y += s.vy; s.life -= s.decay;
+
+                if (s.life <= 0) { fireworkParticles.splice(i, 1); continue; }
+
+                ctx.lineWidth = s.size * s.life; ctx.lineCap = 'round';
+                let currentLight = s.l * s.life;
+                ctx.strokeStyle = `hsla(${s.h}, ${s.s}%, ${currentLight}%, ${s.life})`;
+                ctx.beginPath(); ctx.moveTo(s.prevX, s.prevY); ctx.lineTo(s.x, s.y); ctx.stroke();
+            }
+
+            for (let i = shockwaves.length - 1; i >= 0; i--) {
+                let sw = shockwaves[i]; sw.radius += 6; sw.life -= 0.02;
+                if (sw.life <= 0) shockwaves.splice(i, 1);
+            }
+        }
+
+        ctx.globalCompositeOperation = 'screen';
+        let ns = 0.003 + (Math.sin(time * 0.8) * 0.001); 
+        ctx.lineWidth = 1.3;
+
+        for (let i = 0; i < silkParticles.length; i++) {
+            let p = silkParticles[i]; p.prevX = p.x; p.prevY = p.y;
+            let a1 = Math.sin(p.x * ns + time) * Math.cos(p.y * ns - time);
+            let a2 = Math.cos(p.x * ns * 1.6 - time) * Math.sin(p.y * ns * 1.6 + time);
+            let a = (a1 + a2) * Math.PI * 2 + p.noiseOffset;
+            
+            let speedMult = 0.8 + pwr * 1.2; 
+            let tvx = Math.cos(a) * p.baseSpeed * speedMult;
+            let tvy = Math.sin(a) * p.baseSpeed * speedMult;
+            
+            if (isDragging) {
+                let dx = mouse.x - p.x, dy = mouse.y - p.y, d = Math.sqrt(dx*dx+dy*dy);
+                if (d > 0 && d < 600) {
+                    let da = Math.atan2(dy, dx);
+                    tvx += Math.cos(da+Math.PI/2.5) * (600-d) * 0.08; tvy += Math.sin(da+Math.PI/2.5) * (600-d) * 0.08;
+                    p.energy = Math.min(1.0, p.energy + 0.1); 
+                }
+            }
+
+            if (shockwaves.length > 0) {
+                for (let j = 0; j < shockwaves.length; j++) {
+                    let sw = shockwaves[j]; 
+                    let dx = p.x - sw.x; let dy = p.y - sw.y;
+                    let dist = Math.sqrt(dx*dx + dy*dy);
+                    let distFromWave = Math.abs(dist - sw.radius);
+                    if (distFromWave < 30) {
+                        let pushAngle = Math.atan2(dy, dx);
+                        let push = sw.life * 4.0 * (1 - distFromWave/30);
+                        p.vx += Math.cos(pushAngle) * push; p.vy += Math.sin(pushAngle) * push;
+                        p.energy = Math.min(1.0, p.energy + 0.6 * sw.life);
+                    }
+                }
+            }
+
+            p.vx += (tvx - p.vx) * 0.08; p.vy += (tvy - p.vy) * 0.08;
+            p.x += p.vx; p.y += p.vy; p.energy *= 0.94; 
+
+            let wrapped = false;
+            if (p.x < 0) { p.x = width; wrapped=true; } if (p.x > width) { p.x = 0; wrapped=true; }
+            if (p.y < 0) { p.y = height; wrapped=true; } if (p.y > height) { p.y = 0; wrapped=true; }
+            p.life++; if (p.life > p.maxLife) { p.x = Math.random()*width; p.y = Math.random()*height; p.life=0; p.vx*=0.1; p.vy*=0.1; wrapped=true; p.energy=0; }
+            
+            if (!wrapped) {
+                ctx.beginPath(); ctx.moveTo(p.prevX, p.prevY); ctx.lineTo(p.x, p.y);
+                let v = Math.sqrt(p.vx*p.vx+p.vy*p.vy);
+                let hueShift = v * 5; 
+                let currentHue = p.energy > 0.3 ? (p.h - p.energy * 40) : (p.h + hueShift);
+                let currentLight = p.l + (p.energy * 30) + (v * 3);
+                let currentAlpha = p.baseAlpha + (p.energy * 0.5) + (v * 0.02);
+                currentLight = Math.min(80, currentLight); currentAlpha = Math.min(0.9, currentAlpha);
+                ctx.strokeStyle = `hsla(${currentHue}, ${p.s}%, ${currentLight}%, ${currentAlpha})`;
+                ctx.stroke();
+            } else { p.prevX = p.x; p.prevY = p.y; }
+        }
+    }
+
+    function drawBaoxiang() {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.fillStyle = `rgba(4, 5, 12, ${0.015 + kickImpulse * 0.03 + ambientEnergy * 0.01})`;
+        ctx.fillRect(0, 0, width, height);
+        if (RAIN_CONFIG.enabled) drawRainAndRipples();
+
+        ctx.globalCompositeOperation = 'screen'; ctx.lineWidth = 1.1;
+        if (time - lastStateChangeTime > 15 || (kickImpulse > 0.85 && time - lastStateChangeTime > 5)) {
+            baoxiangState = (baoxiangState + 1) % bxPatterns.length; bxTarget = bxPatterns[baoxiangState]; lastStateChangeTime = time;
+        }
+        bxParams.layerDens += (bxTarget.layerDens - bxParams.layerDens) * 0.005;
+        bxParams.spiral += (bxTarget.spiral - bxParams.spiral) * 0.005;
+        bxParams.waveAmp += (bxTarget.waveAmp - bxParams.waveAmp) * 0.005;
+        bxParams.gridInfluence += (bxTarget.gridInfluence - bxParams.gridInfluence) * 0.005;
+        let cx = width/2, cy = height/2;
+        let mp = 1 + bassEnergy * 2.5 + ambientEnergy;
+        const buckets = {};
+        for (let i = 0; i < bxParticles.length; i++) {
+            let p = bxParticles[i]; p.prevX = p.x; p.prevY = p.y;
+            let dx=p.x-cx, dy=p.y-cy, r=Math.sqrt(dx*dx+dy*dy), th=Math.atan2(dy, dx);
+            let vr = Math.sin(bxTarget.petals * th) * Math.cos(r * bxParams.layerDens - time * 0.5) * bxParams.waveAmp;
+            let vth = Math.cos(bxTarget.petals * th) * Math.sin(r * bxParams.layerDens + time * 0.4) * bxParams.waveAmp + bxParams.spiral * 0.6;
+            let gf = Math.pow(Math.min(1.0, r / (Math.min(width, height) * 0.55)), 2.0) * bxParams.gridInfluence;
+            let fvx = (vr*Math.cos(th) - vth*Math.sin(th)) * (1-gf) + (Math.sin(dx*0.015)*Math.cos(dy*0.015)*5)*gf;
+            let fvy = (vr*Math.sin(th) + vth*Math.cos(th)) * (1-gf) + (-Math.cos(dx*0.015)*Math.sin(dy*0.015)*5)*gf;
+            let tvx = fvx * p.baseSpeed * mp, tvy = fvy * p.baseSpeed * mp;
+            if (isDragging) {
+                let d2m = Math.sqrt(Math.pow(mouse.x-p.x,2)+Math.pow(mouse.y-p.y,2));
+                if (d2m>0 && d2m<650) { let da=Math.atan2(mouse.y-p.y, mouse.x-p.x); tvx+=Math.cos(da+1.5)*(650-d2m)*0.07; tvy+=Math.sin(da+1.5)*(650-d2m)*0.07; }
+            } else { tvx -= (dx/width)*0.6; tvy -= (dy/height)*0.6; }
+            p.vx += (tvx - p.vx) * 0.12; p.vy += (tvy - p.vy) * 0.12; p.x += p.vx; p.y += p.vy; p.life++;
+            if (p.life > p.maxLife || r > Math.max(width,height)*0.85) {
+                let sr = Math.random()*80, st = Math.random()*Math.PI*2; p.x = cx+Math.cos(st)*sr; p.y = cy+Math.sin(st)*sr; p.life=0; p.vx=0; p.vy=0; p.wrapped=true;
+            } else p.wrapped=false;
+            if (!p.wrapped) {
+                let isFlash = (Math.sqrt(p.vx*p.vx+p.vy*p.vy)>4.5 || isDragging || kickImpulse>0.35);
+                let key = isFlash ? p.cid+"_G" : p.cid;
+                if (!buckets[key]) buckets[key] = { color: isFlash ? p.gStr : p.cStr, lines: [] };
+                buckets[key].lines.push({ x1: p.prevX - cx, y1: p.prevY - cy, x2: p.x - cx, y2: p.y - cy });
+            }
+        }
+        let folds = bxTarget.petals, aStep = (Math.PI*2)/folds;
+        for (let key in buckets) {
+            let b = buckets[key]; ctx.strokeStyle = b.color; ctx.beginPath();
+            for (let i = 0; i < b.lines.length; i++) {
+                let l = b.lines[i];
+                for (let j = 0; j < folds; j++) {
+                    let ca = Math.cos(j*aStep), sa = Math.sin(j*aStep);
+                    let ty1 = (j%2===1)?-l.y1:l.y1, ty2 = (j%2===1)?-l.y2:l.y2;
+                    ctx.moveTo(l.x1*ca-ty1*sa+cx, l.x1*sa+ty1*ca+cy); ctx.lineTo(l.x2*ca-ty2*sa+cx, l.x2*sa+ty2*ca+cy);
+                }
+            }
+            ctx.stroke();
+        }
+    }
+
+    function drawCymatics() {
+        ctx.globalCompositeOperation = 'source-over';
+        
+        cymaticsFlash *= 0.9;
+        let breathBg = 0.015 + Math.sin(time * 0.4) * 0.004 + cymaticsFlash * 0.04;
+        ctx.fillStyle = `rgba(4, 5, 12, ${breathBg + kickImpulse * 0.03 + midEnergy * 0.015})`;
+        ctx.fillRect(0, 0, width, height);
+        
+        if (RAIN_CONFIG.enabled) drawRainAndRipples();
+
+        ctx.globalCompositeOperation = 'screen'; 
+
+        let timeSinceChange = time - lastCymaticsChangeTime;
+        if (timeSinceChange > 0.9 || 
+           (kickImpulse > 0.6 && timeSinceChange > 0.4) ||
+           (midEnergy > 0.8 && timeSinceChange > 0.6)) {
+            
+            cymaticsState = (cymaticsState + Math.floor(Math.random() * (cymaticsPatterns.length - 1)) + 1) % cymaticsPatterns.length; 
+            cymaticsTarget = cymaticsPatterns[cymaticsState]; 
+            lastCymaticsChangeTime = time;
+            cymaticsFlash = (ambientEnergy > 0.05) ? 1.0 : 0.0; 
+        }
+        
+        let morphSpeed = 0.04 + kickImpulse * 0.06;
+        cymaticsParams.n += (cymaticsTarget.n - cymaticsParams.n) * morphSpeed;
+        cymaticsParams.m += (cymaticsTarget.m - cymaticsParams.m) * morphSpeed;
+        
+        let cx = width / 2, cy = height / 2;
+        const buckets = {};
+        
+        let n = cymaticsParams.n;
+        let m = cymaticsParams.m;
+        
+        let freq = 0.007 + bassEnergy * 0.003 - midEnergy * 0.002 + cymaticsFlash * 0.003; 
+        
+        let shapeBias = cymaticsState % 3; 
+        
+        let baseFolds = 4 + (cymaticsState % 4) * 2; 
+        if (baseFolds === 10) baseFolds = 16; 
+        
+        let dynamicFolds = baseFolds + Math.floor(midEnergy * 4);
+        if (kickImpulse > 0.5) dynamicFolds += 6; 
+        let folds = Math.max(4, dynamicFolds);
+
+        for (let i = 0; i < bxParticles.length; i++) {
+            let p = bxParticles[i]; 
+            p.prevX = p.x; p.prevY = p.y;
+            
+            let dx = p.x - cx, dy = p.y - cy;
+            let r = Math.sqrt(dx*dx + dy*dy);
+            let sx = dx * freq, sy = dy * freq;
+            
+            let snx = Math.sin(n * sx), cnx = Math.cos(n * sx);
+            let smy = Math.sin(m * sy), cmy = Math.cos(m * sy);
+            let smx = Math.sin(m * sx), cmx = Math.cos(m * sx);
+            let sny = Math.sin(n * sy), cny = Math.cos(n * sy);
+            
+            let H = snx * cmy + smx * cny;
+            let dHdx = n * cnx * cmy + m * cmx * cny;
+            let dHdy = -m * snx * smy - n * smx * sny;
+            
+            let gatherForce = (1.2 + bassEnergy * 3.5 + cymaticsFlash * 2.0 + kickImpulse * 8.0) * p.baseSpeed;
+            let tvx = -H * dHdx * gatherForce;
+            let tvy = -H * dHdy * gatherForce;
+
+            let slideForce = (1.0 + midEnergy * 4.0 + highEnergy * 2.0 + kickImpulse * 14.0) * p.baseSpeed;
+            tvx += -dHdy * slideForce;
+            tvy += dHdx * slideForce;
+
+            if (isDragging) {
+                let d2m = Math.sqrt(Math.pow(mouse.x - p.x, 2) + Math.pow(mouse.y - p.y, 2));
+                if (d2m > 0 && d2m < 600) { 
+                    let da = Math.atan2(mouse.y - p.y, mouse.x - p.x); 
+                    tvx += Math.cos(da + 1.5) * (600 - d2m) * 0.12; 
+                    tvy += Math.sin(da + 1.5) * (600 - d2m) * 0.12; 
+                }
+            } 
+
+            p.vx += (tvx - p.vx) * 0.08; 
+            p.vy += (tvy - p.vy) * 0.08; 
+            p.x += p.vx; p.y += p.vy; 
+            p.life++;
+            
+            if (p.life > p.maxLife * 1.5 || r > Math.max(width, height) * 0.8) {
+                p.x = cx + (Math.random() - 0.5) * width * 0.9; 
+                p.y = cy + (Math.random() - 0.5) * height * 0.9; 
+                p.life = 0; p.vx = 0; p.vy = 0; p.wrapped = true;
+            } else {
+                p.wrapped = false;
+            }
+            
+            if (!p.wrapped) {
+                let hMag = Math.abs(H);
+                let tier = 2; 
+                
+                if (hMag < 0.03) tier = 0;      
+                else if (hMag < 0.12) tier = 1; 
+
+                let vSq = p.vx * p.vx + p.vy * p.vy;
+                
+                let shapeThreshold = 1.5 + midEnergy * 2.0;
+                if (shapeBias === 1) shapeThreshold = 0.5 + midEnergy; 
+                else if (shapeBias === 2) shapeThreshold = 4.0 + midEnergy * 3.0; 
+                
+                let shape = vSq < shapeThreshold ? 'diamond' : 'line';
+                let cutType = i % 3; 
+
+                let isFlash = false;
+                if (shape === 'diamond') {
+                    isFlash = (tier === 0 && (kickImpulse > 0.2 || midEnergy > 0.6 || cymaticsFlash > 0.5 || isDragging));
+                } else {
+                    isFlash = (tier === 0 && (kickImpulse > 0.8 || cymaticsFlash > 0.8));
+                }
+
+                let key = shape === 'line' ? (p.cid + "_" + tier + "_" + (isFlash?"G":"N") + "_line") : (p.cid + "_" + tier + "_" + (isFlash?"G":"N") + "_diamond_" + cutType);
+                
+                if (!buckets[key]) {
+                    buckets[key] = { color: isFlash ? p.gStr : p.cStr, tier: tier, shape: shape, cutType: cutType, items: [] };
+                }
+                
+                if (shape === 'line') {
+                    buckets[key].items.push({ x1: p.prevX - cx, y1: p.prevY - cy, x2: p.x - cx, y2: p.y - cy });
+                } else {
+                    let dotSize = p.baseSpeed * 0.7 * (1.0 + highEnergy * 2.5 + midEnergy * 1.0 + cymaticsFlash * 1.0);
+                    buckets[key].items.push({ x: p.x - cx, y: p.y - cy, size: dotSize });
+                }
+            }
+        }
+        
+        let aStep = (Math.PI * 2) / folds;
+        let globalRot = time * 0.06 + midEnergy * 0.1 + cymaticsFlash * 0.15; 
+        let cosG = Math.cos(globalRot), sinG = Math.sin(globalRot);
+        
+        for (let key in buckets) {
+            let b = buckets[key]; 
+            
+            if (b.shape === 'line') {
+                ctx.strokeStyle = b.color;
+                let biasBoost = (shapeBias === 1) ? 0.2 : 0; 
+                if (b.tier === 0) {
+                    ctx.lineWidth = 1.2 + bassEnergy * 0.5 + cymaticsFlash * 0.5; 
+                    ctx.globalAlpha = 0.5 + kickImpulse * 0.2 + midEnergy * 0.2 + biasBoost; 
+                } else if (b.tier === 1) {
+                    ctx.lineWidth = 0.8;        
+                    ctx.globalAlpha = 0.25 + midEnergy * 0.15 + biasBoost; 
+                } else {
+                    ctx.lineWidth = 0.4;        
+                    ctx.globalAlpha = 0.08 + highEnergy * 0.05 + (biasBoost > 0 ? 0.08 : 0);
+                }
+
+                ctx.beginPath();
+                for (let i = 0; i < b.items.length; i++) {
+                    let l = b.items[i];
+                    for (let j = 0; j < folds; j++) {
+                        let ca = Math.cos(j * aStep), sa = Math.sin(j * aStep);
+                        let ty1 = (j % 2 === 1) ? -l.y1 : l.y1; let ty2 = (j % 2 === 1) ? -l.y2 : l.y2;
+                        let rx1 = l.x1 * ca - ty1 * sa; let ry1 = l.x1 * sa + ty1 * ca;
+                        let rx2 = l.x2 * ca - ty2 * sa; let ry2 = l.x2 * sa + ty2 * ca;
+                        let fx1 = rx1 * cosG - ry1 * sinG; let fy1 = rx1 * sinG + ry1 * cosG;
+                        let fx2 = rx2 * cosG - ry2 * sinG; let fy2 = rx2 * sinG + ry2 * cosG;
+
+                        ctx.moveTo(fx1 + cx, fy1 + cy); ctx.lineTo(fx2 + cx, fy2 + cy);
+                    }
+                }
+                ctx.stroke();
+                
+            } else {
+                let cut = b.cutType;
+                ctx.strokeStyle = b.color;
+                ctx.lineWidth = 0.6; 
+                if (b.tier === 0) ctx.globalAlpha = 1.0; 
+                else if (b.tier === 1) ctx.globalAlpha = 0.6; 
+                else ctx.globalAlpha = 0.25; 
+
+                ctx.beginPath();
+                let starbursts = [];
+
+                for (let i = 0; i < b.items.length; i++) {
+                    let d = b.items[i];
+                    for (let j = 0; j < folds; j++) {
+                        let ca = Math.cos(j * aStep), sa = Math.sin(j * aStep);
+                        let ty = (j % 2 === 1) ? -d.y : d.y;
+                        let rx = d.x * ca - ty * sa; let ry = d.x * sa + ty * ca;
+                        let fx = rx * cosG - ry * sinG + cx; let fy = rx * sinG + ry * cosG + cy;
+                        let s = d.size * 0.8; 
+
+                        if (cut === 0) { 
+                            ctx.moveTo(fx, fy - s); ctx.lineTo(fx + s, fy);
+                            ctx.lineTo(fx, fy + s); ctx.lineTo(fx - s, fy);
+                            ctx.closePath();
+                        } else if (cut === 1) { 
+                            let s2 = s * 0.6;
+                            ctx.moveTo(fx - s2, fy - s); ctx.lineTo(fx + s2, fy - s);
+                            ctx.lineTo(fx + s, fy - s2); ctx.lineTo(fx + s, fy + s2);
+                            ctx.lineTo(fx + s2, fy + s); ctx.lineTo(fx - s2, fy + s);
+                            ctx.lineTo(fx - s, fy + s2); ctx.lineTo(fx - s, fy - s2);
+                            ctx.closePath();
+                        } else { 
+                            let hw = s * 0.866, hh = s * 0.5;
+                            ctx.moveTo(fx, fy - s); ctx.lineTo(fx + hw, fy - hh);
+                            ctx.lineTo(fx + hw, fy + hh); ctx.lineTo(fx, fy + s);
+                            ctx.lineTo(fx - hw, fy + hh); ctx.lineTo(fx - hw, fy - hh);
+                            ctx.closePath();
+                        }
+
+                        let twinkle = Math.abs(Math.sin(time * 6.0 + fx * 0.1 + fy * 0.1));
+                        if (b.tier === 0 && twinkle > 0.92 - highEnergy * 0.15 - cymaticsFlash * 0.15) {
+                            starbursts.push({x: fx, y: fy, size: s * (1.5 + highEnergy * 2.5 + cymaticsFlash * 1.5)});
+                        }
+                    }
+                }
+                ctx.stroke();
+
+                if (starbursts.length > 0) {
+                    ctx.globalCompositeOperation = 'lighter'; 
+                    let chromaticSpread = 0.01 + highEnergy * 0.1 + kickImpulse * 0.06; 
+                    let flareBoost = 1.0 + highEnergy * 1.8 + kickImpulse * 1.2;
+
+                    const channels = [
+                        { color: 'rgba(255, 30, 30, 0.85)', angle: -chromaticSpread },  
+                        { color: 'rgba(30, 255, 50, 0.85)', angle: 0 },                 
+                        { color: 'rgba(30, 80, 255, 0.85)', angle: chromaticSpread }    
+                    ];
+
+                    for (let sb of starbursts) {
+                        let size = sb.size * flareBoost;
+                        let w = size * 0.035; 
+                        
+                        for (let ch of channels) {
+                            ctx.fillStyle = ch.color;
+                            ctx.beginPath();
+                            let cosA = Math.cos(ch.angle); let sinA = Math.sin(ch.angle);
+                            const rot = (lx, ly) => ({ x: sb.x + lx * cosA - ly * sinA, y: sb.y + lx * sinA + ly * cosA });
+
+                            let pTop = rot(0, -size), pBot = rot(0, size);
+                            let pLeft = rot(-w, 0), pRight = rot(w, 0);
+                            ctx.moveTo(pTop.x, pTop.y); ctx.lineTo(pRight.x, pRight.y); ctx.lineTo(pLeft.x, pLeft.y);
+                            ctx.moveTo(pBot.x, pBot.y); ctx.lineTo(pRight.x, pRight.y); ctx.lineTo(pLeft.x, pLeft.y);
+
+                            let pL = rot(-size, 0), pR = rot(size, 0);
+                            let pUp = rot(0, -w), pDn = rot(0, w);
+                            ctx.moveTo(pL.x, pL.y); ctx.lineTo(pUp.x, pUp.y); ctx.lineTo(pDn.x, pDn.y);
+                            ctx.moveTo(pR.x, pR.y); ctx.lineTo(pUp.x, pUp.y); ctx.lineTo(pDn.x, pDn.y);
+                            ctx.fill();
+                        }
+                        
+                        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
+                        ctx.beginPath();
+                        ctx.arc(sb.x, sb.y, sb.size * 0.25, 0, Math.PI*2);
+                        ctx.fill();
+                    }
+                    ctx.globalCompositeOperation = 'screen'; 
+                }
+            }
+        }
+        
+        let isClimax = false;
+        if (audioReady && !audioElement.paused) {
+            if (kickImpulse > 0.85 && highEnergy > 0.75 && (time - cymaticsBurstTime > 6.0)) {
+                isClimax = true;
+            }
+        } else {
+            if (time - cymaticsBurstTime > 9.0) {
+                isClimax = true;
+            }
+        }
+
+        if (isClimax) {
+            cymaticsBurstTime = time; 
+            let burstCount = 12 + Math.floor(Math.random() * 8);
+            
+            for (let i = 0; i < burstCount; i++) {
+                let k = Math.floor(Math.random() * (folds * 2));
+                let baseAngle = k * (Math.PI / folds) + globalRot;
+                let spread = (Math.random() - 0.5) * 0.25; 
+                let angle = baseAngle + spread;
+                
+                let startRadius = Math.random() * 40 + 15;
+                let speed = Math.random() * 15 + 8 + kickImpulse * 12;
+                let colors = ['#ffffff', '#ffffff', '#00ffff', '#ff00ff', '#ffd700']; 
+                
+                cymaticsDusts.push({
+                    x: cx + Math.cos(angle) * startRadius,
+                    y: cy + Math.sin(angle) * startRadius,
+                    vx: Math.cos(angle) * speed,
+                    vy: Math.sin(angle) * speed,
+                    life: 1.0,
+                    decay: Math.random() * 0.02 + 0.015,
+                    size: Math.random() * 1.2 + 0.3,
+                    color: colors[Math.floor(Math.random() * colors.length)],
+                    twinkle: Math.random() * Math.PI * 2 
+                });
+            }
+            if (cymaticsDusts.length > 1000) cymaticsDusts.splice(0, cymaticsDusts.length - 1000);
+        }
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.lineCap = 'round';
+        for (let i = cymaticsDusts.length - 1; i >= 0; i--) {
+            let d = cymaticsDusts[i];
+            let prevX = d.x; let prevY = d.y;
+
+            d.vx *= 0.82; d.vy *= 0.82;
+            
+            let dr = Math.sqrt((d.x - cx)**2 + (d.y - cy)**2);
+            let swirl = 1.5 / (1 + dr * 0.05);
+            d.vx -= (d.y - cy) * swirl * 0.01;
+            d.vy += (d.x - cx) * swirl * 0.01;
+
+            d.x += d.vx; d.y += d.vy;
+            d.life -= d.decay;
+            d.twinkle += 0.4; 
+
+            if (d.life <= 0) { cymaticsDusts.splice(i, 1); continue; }
+
+            let flash = Math.abs(Math.sin(d.twinkle));
+            
+            ctx.beginPath();
+            let vSq = d.vx*d.vx + d.vy*d.vy;
+            if (vSq < 1.0) {
+                ctx.arc(d.x, d.y, d.size * (0.5 + flash * 0.5), 0, Math.PI*2);
+                ctx.fillStyle = d.color;
+                ctx.globalAlpha = d.life * (0.2 + flash * 0.3);
+                ctx.fill();
+            } else {
+                ctx.moveTo(prevX, prevY); ctx.lineTo(d.x, d.y);
+                ctx.strokeStyle = d.color;
+                ctx.lineWidth = d.size * (0.5 + flash * 0.5);
+                ctx.globalAlpha = d.life * (0.2 + flash * 0.3);
+                ctx.stroke();
+            }
+
+            if (flash > 0.8) {
+                ctx.beginPath();
+                ctx.arc(d.x, d.y, d.size, 0, Math.PI * 2);
+                ctx.fillStyle = '#ffffff';
+                ctx.globalAlpha = d.life * flash * 0.9;
+                ctx.fill();
+            }
+        }
+        ctx.globalAlpha = 1.0; 
+    }
+
+    function animate() {
+        updateAudioData(); time += 0.005;
+        
+        ctx.save();
+        
+        // --- 双引擎核心分流 ---
+        if (currentMode !== 'MEMORY') {
+            // 2D 画布特效逻辑
+            let beatPulse = kickImpulse + virtualBeat * 0.1;
+            if (beatPulse > 0.05) {
+                let scale = 1.0 + beatPulse * 0.035; 
+                ctx.translate(width / 2, height / 2);
+                ctx.scale(scale, scale);
+                ctx.translate(-width / 2, -height / 2);
+                
+                let shakeX = (Math.random() - 0.5) * beatPulse * 10;
+                let shakeY = (Math.random() - 0.5) * beatPulse * 10;
+                ctx.translate(shakeX, shakeY);
+            }
+
+            switch(currentMode) {
+                case 'SILK': drawSilk(); break;
+                case 'BAOXIANG': drawBaoxiang(); break;
+                case 'CYMATICS': drawCymatics(); break;
+            }
+            
+            ctx.restore(); 
+
+            if (kickImpulse > 0.3) {
+                ctx.globalCompositeOperation = 'screen';
+                ctx.fillStyle = `rgba(200, 240, 255, ${kickImpulse * 0.12})`;
+                ctx.fillRect(0, 0, width, height);
+            }
+            drawMouseTrail();
+            
+        } else {
+            // 3D 模式：完全清除 2D Canvas，露出底部的 ThreeJS
+            ctx.clearRect(0, 0, width, height);
+            ctx.restore();
+            
+            // 驱动 3D 渲染，将 2D 提取的声音能量传给 3D Shader
+            if (window.renderMemoryMode) {
+                let nx = -1000, ny = -1000;
+                if (mouse.x !== -1000) {
+                    nx = (mouse.x / width) * 2 - 1;
+                    ny = -(mouse.y / height) * 2 + 1;
+                }
+                // 风力由低频能量近似计算
+                window.renderMemoryMode(bassEnergy, highEnergy, bassEnergy * 1.5, nx, ny);
+            }
+        }
+
+        requestAnimationFrame(animate);
+    }
+    
+    window.addEventListener('load', () => {
+        width = window.innerWidth || 800; height = window.innerHeight || 600;
+        canvas.width = width; canvas.height = height;
+        initDefaultScene();
+        animate(); 
+    });
+
+    window.addEventListener('resize', () => {
+        width = window.innerWidth; height = window.innerHeight;
+        canvas.width = width; canvas.height = height;
+        initSilkParticles(); initBxParticles(); initFireworks();
+        if (window.resizeMemoryMode) window.resizeMemoryMode(width, height);
+    });
+</script>
+
+<!-- ================= 副引擎 (3D WebGL) 独立安全舱 ================= -->
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+
+    let isInitialized = false;
+    let scene, camera, renderer, composer, controls, raycaster;
+    let interactionPlane, mousePos3D, mouseVec2;
+    let shaderUniforms;
+    
+    let firefliesGeo, fPositions, fColors, fOpacities, fSizes, fVelocities, fLives;
+    let currentFirefly = 0;
+    const firefliesCount = 500;
+    let clock;
+
+    // 向全局暴露 3D 引擎的挂载与渲染接口
+    window.initMemoryMode = function() {
+        if (isInitialized) return;
+        const container = document.getElementById('three-container');
+        
+        scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x050011, 0.015);
+
+        camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 0, 45);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setClearColor(0x030008, 1); // 极其深邃的暗紫色背景
+        container.appendChild(renderer.domElement);
+
+        const renderScene = new RenderPass(scene, camera);
+        const bloomPass = new UnrealBloomPass(
+            new THREE.Vector2(window.innerWidth, window.innerHeight),
+            1.4, 0.6, 0.2
+        );
+
+        composer = new EffectComposer(renderer);
+        composer.addPass(renderScene);
+        composer.addPass(bloomPass);
+
+        const fiberGroup = new THREE.Group();
+        scene.add(fiberGroup);
+
+        const numFibers = 2500;
+        const segmentsPerFiber = 35;
+        
+        const linePositions = [], lineColors = [], lineTValues = [], lineBaseDirs = [];
+        const tipPositions = [], tipTValues = [], tipBaseDirs = [];
+
+        const colorCore = new THREE.Color(0x1a0033);
+        const colorMid1 = new THREE.Color(0x4B0082);
+        const colorMid2 = new THREE.Color(0x9d4edd);
+        const colorTip = new THREE.Color(0xfff0ff);
+
+        let prevColor = new THREE.Color();
+
+        for (let i = 0; i < numFibers; i++) {
+            const u = Math.random(), v = Math.random();
+            const theta = u * 2.0 * Math.PI, phi = Math.acos(2.0 * v - 1.0);
+            
+            let dirX = Math.sin(phi) * Math.cos(theta), dirY = Math.sin(phi) * Math.sin(theta), dirZ = Math.cos(phi);
+            const baseDir = new THREE.Vector3(dirX, dirY, dirZ);
+
+            const length = 15 + Math.random() * 12; 
+            let currentPos = new THREE.Vector3(0, 0, 0);
+
+            const freq = 1.0 + Math.random() * 2.0;
+            const phaseX = Math.random() * Math.PI * 2, phaseY = Math.random() * Math.PI * 2, phaseZ = Math.random() * Math.PI * 2;
+
+            for (let j = 0; j < segmentsPerFiber; j++) {
+                const t = j / (segmentsPerFiber - 1);
+                const prevPos = currentPos.clone();
+                const amplitude = t * 2.5; 
+                
+                const offsetX = Math.sin(t * freq * Math.PI + phaseX) * amplitude * baseDir.y;
+                const offsetY = Math.cos(t * freq * Math.PI + phaseY) * amplitude * baseDir.z;
+                const offsetZ = Math.sin(t * freq * Math.PI + phaseZ) * amplitude * baseDir.x;
+
+                const straightPos = baseDir.clone().multiplyScalar(t * length);
+                currentPos.copy(straightPos).add(new THREE.Vector3(offsetX, offsetY, offsetZ));
+
+                let c = new THREE.Color();
+                if (t < 0.2) c.lerpColors(colorCore, colorMid1, t / 0.2);
+                else if (t < 0.7) c.lerpColors(colorMid1, colorMid2, (t - 0.2) / 0.5);
+                else c.lerpColors(colorMid2, colorTip, (t - 0.7) / 0.3);
+
+                if (j > 0) {
+                    const prevT = (j - 1) / (segmentsPerFiber - 1);
+                    linePositions.push(prevPos.x, prevPos.y, prevPos.z, currentPos.x, currentPos.y, currentPos.z);
+                    lineColors.push(prevColor.r, prevColor.g, prevColor.b, c.r, c.g, c.b);
+                    lineTValues.push(prevT, t);
+                    lineBaseDirs.push(baseDir.x, baseDir.y, baseDir.z, baseDir.x, baseDir.y, baseDir.z);
+                }
+                prevColor.copy(c);
+
+                if (j === segmentsPerFiber - 1) {
+                    tipPositions.push(currentPos.x, currentPos.y, currentPos.z);
+                    tipTValues.push(1.0);
+                    tipBaseDirs.push(baseDir.x, baseDir.y, baseDir.z);
+                }
+            }
+        }
+
+        shaderUniforms = {
+            uTime: { value: 0 },
+            uAudioBass: { value: 0 },
+            uAudioTreble: { value: 0 },
+            uWindForce: { value: 0 },
+            uMousePos: { value: new THREE.Vector3(-1000, -1000, 0) }
+        };
+
+        // Fireflies 发光纹理
+        function createSharedTexture() {
+            const canvas = document.createElement('canvas');
+            canvas.width = 64; canvas.height = 64;
+            const ctx = canvas.getContext('2d');
+            const gradient = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            gradient.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            gradient.addColorStop(0.2, 'rgba(255, 255, 255, 0.9)');
+            gradient.addColorStop(0.5, 'rgba(100, 200, 255, 0.4)');
+            gradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = gradient; ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(canvas);
+        }
+        const sharedTexture = createSharedTexture();
+
+        firefliesGeo = new THREE.BufferGeometry();
+        fPositions = new Float32Array(firefliesCount * 3);
+        fColors = new Float32Array(firefliesCount * 3);
+        fOpacities = new Float32Array(firefliesCount);
+        fSizes = new Float32Array(firefliesCount);
+        const fPhases = new Float32Array(firefliesCount); 
+        fVelocities = [];
+        fLives = [];
+
+        for(let i = 0; i < firefliesCount; i++) {
+            fPositions[i*3] = fPositions[i*3+1] = fPositions[i*3+2] = -1000;
+            fOpacities[i] = 0;
+            fSizes[i] = Math.random() * 3.0 + 2.0;
+            fPhases[i] = Math.random() * Math.PI * 2.0;
+            fVelocities.push(new THREE.Vector3());
+            fLives.push(0);
+        }
+
+        firefliesGeo.setAttribute('position', new THREE.BufferAttribute(fPositions, 3));
+        firefliesGeo.setAttribute('color', new THREE.BufferAttribute(fColors, 3));
+        firefliesGeo.setAttribute('opacity', new THREE.BufferAttribute(fOpacities, 1));
+        firefliesGeo.setAttribute('size', new THREE.BufferAttribute(fSizes, 1));
+        firefliesGeo.setAttribute('phase', new THREE.BufferAttribute(fPhases, 1));
+
+        const firefliesMat = new THREE.ShaderMaterial({
+            uniforms: { 
+                uTexture: { value: sharedTexture },
+                uTime: shaderUniforms.uTime 
+            },
+            vertexShader: `
+                attribute float opacity;
+                attribute float size;
+                attribute vec3 color;
+                attribute float phase;
+                varying float vOpacity;
+                varying vec3 vColor;
+                uniform float uTime;
+                void main() {
+                    float twinkle = sin(uTime * 6.0 + phase) * 0.5 + 0.5;
+                    vOpacity = opacity * (0.3 + 0.7 * twinkle);
+                    vColor = color;
+                    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+                    gl_Position = projectionMatrix * mvPosition;
+                    gl_PointSize = size * (40.0 / -mvPosition.z) * (0.7 + 0.3 * twinkle);
+                }
+            `,
+            fragmentShader: `
+                uniform sampler2D uTexture;
+                varying float vOpacity;
+                varying vec3 vColor;
+                void main() {
+                    vec4 texColor = texture2D(uTexture, gl_PointCoord);
+                    if (vOpacity < 0.01 || texColor.a < 0.01) discard;
+                    gl_FragColor = vec4(vColor + vec3(0.2), texColor.a * vOpacity);
+                }
+            `,
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+
+        const firefliesMesh = new THREE.Points(firefliesGeo, firefliesMat);
+        scene.add(firefliesMesh);
+
+        // 神经突触连线层
+        const linesGeo = new THREE.BufferGeometry();
+        linesGeo.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
+        linesGeo.setAttribute('color', new THREE.Float32BufferAttribute(lineColors, 3));
+        linesGeo.setAttribute('tValue', new THREE.Float32BufferAttribute(lineTValues, 1));
+        linesGeo.setAttribute('baseDir', new THREE.Float32BufferAttribute(lineBaseDirs, 3));
+
+        const linesMat = new THREE.LineBasicMaterial({
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.6,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false
+        });
+
+        linesMat.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = shaderUniforms.uTime;
+            shader.uniforms.uAudioBass = shaderUniforms.uAudioBass;
+            shader.uniforms.uAudioTreble = shaderUniforms.uAudioTreble;
+            shader.uniforms.uWindForce = shaderUniforms.uWindForce;
+            shader.uniforms.uMousePos = shaderUniforms.uMousePos;
+
+            shader.vertexShader = `
+                attribute float tValue;
+                attribute vec3 baseDir;
+                varying float vT;
+                uniform float uTime;
+                uniform float uAudioBass;
+                uniform float uWindForce;
+                uniform vec3 uMousePos;
+                uniform float uAudioTreble;
+                ${shader.vertexShader}
+            `.replace(
+                `#include <begin_vertex>`,
+                `#include <begin_vertex>
+                vT = tValue;
+                
+                float timeSpeed = uTime * 0.6;
+                vec3 flowField = vec3(
+                    sin(timeSpeed + baseDir.y * 3.0 + baseDir.z * 1.5),
+                    cos(timeSpeed * 0.8 + baseDir.x * 2.5),
+                    sin(timeSpeed * 1.2 + baseDir.x * 2.0 + baseDir.y * 3.0)
+                );
+                float phase = fract(sin(dot(baseDir, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831;
+                vec3 microSway = vec3(sin(timeSpeed * 2.0 + phase), cos(timeSpeed * 2.1 + phase), sin(timeSpeed * 1.9 + phase)) * 0.3;
+                vec3 totalSway = flowField + microSway;
+                vec3 perpSway = totalSway - dot(totalSway, baseDir) * baseDir;
+
+                transformed += perpSway * 1.5 * vT * 2.5;
+
+                vec3 windDir = normalize(vec3(sin(uTime * 0.4), 0.15, cos(uTime * 0.3)));
+                transformed += windDir * (uWindForce * 6.0) * pow(vT, 1.5);
+                transformed += baseDir * (uWindForce * 1.5) * vT;
+
+                float isSelected = step(0.7, fract(phase * 1.37)); 
+                float sparkle = pow(sin(uTime * 2.5 + phase * 5.0) * 0.5 + 0.5, 2.0) * isSelected * uAudioTreble;
+                transformed += baseDir * (sparkle * 1.5 * vT);
+                transformed += perpSway * (sparkle * 1.0 * vT);
+
+                float dist = distance(transformed, uMousePos);
+                float safeDist = max(dist, 5.0); 
+                float force = smoothstep(55.0, 10.0, dist); 
+                
+                vec3 dirFromMouse = (transformed - uMousePos) / safeDist; 
+                vec3 swirl = cross(dirFromMouse, vec3(0.0, 1.0, 0.0)); 
+                
+                transformed += (dirFromMouse * 0.4 + swirl * 2.0 + vec3(0.0, 1.2, 0.0)) * force * vT;
+                `
+            );
+
+            shader.fragmentShader = `
+                varying float vT;
+                uniform float uTime;
+                uniform float uAudioTreble;
+                ${shader.fragmentShader}
+            `.replace(
+                `vec4 diffuseColor = vec4( diffuse, opacity );`,
+                `vec4 diffuseColor = vec4( diffuse, opacity );
+                float pulse = fract(vT * 3.0 - uTime * 1.8);
+                float mask = smoothstep(0.3, 0.6, vT); 
+                float glow = smoothstep(0.94, 1.0, pulse) * (uAudioTreble * 0.5) * mask;
+                diffuseColor.rgb += vec3(glow * 0.4, glow * 0.2, glow * 1.0);
+                `
+            );
+        };
+
+        const linesMesh = new THREE.LineSegments(linesGeo, linesMat);
+        fiberGroup.add(linesMesh);
+
+        // 花蕊末端星光
+        const tipsGeo = new THREE.BufferGeometry();
+        tipsGeo.setAttribute('position', new THREE.Float32BufferAttribute(tipPositions, 3));
+        tipsGeo.setAttribute('tValue', new THREE.Float32BufferAttribute(tipTValues, 1));
+        tipsGeo.setAttribute('baseDir', new THREE.Float32BufferAttribute(tipBaseDirs, 3));
+        
+        const tipsMat = new THREE.PointsMaterial({
+            size: 0.7,
+            map: sharedTexture, 
+            transparent: true,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            color: 0xffffff
+        });
+
+        tipsMat.onBeforeCompile = (shader) => {
+            shader.uniforms.uTime = shaderUniforms.uTime;
+            shader.uniforms.uAudioBass = shaderUniforms.uAudioBass;
+            shader.uniforms.uAudioTreble = shaderUniforms.uAudioTreble;
+            shader.uniforms.uWindForce = shaderUniforms.uWindForce;
+            shader.uniforms.uMousePos = shaderUniforms.uMousePos;
+
+            shader.vertexShader = `
+                attribute float tValue;
+                attribute vec3 baseDir;
+                varying float vSparkle; 
+                uniform float uTime;
+                uniform float uAudioBass;
+                uniform float uWindForce;
+                uniform vec3 uMousePos;
+                uniform float uAudioTreble;
+                ${shader.vertexShader}
+            `.replace(
+                `#include <begin_vertex>`,
+                `#include <begin_vertex>
+                float timeSpeed = uTime * 0.6;
+                vec3 flowField = vec3(
+                    sin(timeSpeed + baseDir.y * 3.0 + baseDir.z * 1.5),
+                    cos(timeSpeed * 0.8 + baseDir.x * 2.5),
+                    sin(timeSpeed * 1.2 + baseDir.x * 2.0 + baseDir.y * 3.0)
+                );
+                float phase = fract(sin(dot(baseDir, vec3(12.9898, 78.233, 37.719))) * 43758.5453) * 6.2831;
+                vec3 microSway = vec3(sin(timeSpeed * 2.0 + phase), cos(timeSpeed * 2.1 + phase), sin(timeSpeed * 1.9 + phase)) * 0.3;
+                vec3 totalSway = flowField + microSway;
+                vec3 perpSway = totalSway - dot(totalSway, baseDir) * baseDir;
+
+                transformed += perpSway * 1.5 * tValue * 2.5;
+
+                vec3 windDir = normalize(vec3(sin(uTime * 0.4), 0.15, cos(uTime * 0.3)));
+                transformed += windDir * (uWindForce * 6.0) * pow(tValue, 1.5);
+                transformed += baseDir * (uWindForce * 1.5) * tValue;
+
+                float isSelected = step(0.7, fract(phase * 1.37)); 
+                float sparkle = pow(sin(uTime * 2.5 + phase * 5.0) * 0.5 + 0.5, 2.0) * isSelected * uAudioTreble;
+                vSparkle = sparkle; 
+                
+                transformed += baseDir * (sparkle * 1.5 * tValue);
+                transformed += perpSway * (sparkle * 1.0 * tValue);
+
+                float dist = distance(transformed, uMousePos);
+                float safeDist = max(dist, 5.0);
+                float force = smoothstep(55.0, 10.0, dist); 
+                vec3 dirFromMouse = (transformed - uMousePos) / safeDist;
+                vec3 swirl = cross(dirFromMouse, vec3(0.0, 1.0, 0.0));
+                transformed += (dirFromMouse * 0.4 + swirl * 2.0 + vec3(0.0, 1.2, 0.0)) * force * tValue;
+                `
+            ).replace(
+                `gl_PointSize = size;`,
+                `gl_PointSize = size * (1.0 + uAudioTreble * 1.2 + vSparkle * 2.5) * (35.0 / -mvPosition.z);`
+            );
+
+            shader.fragmentShader = `
+                uniform float uAudioTreble;
+                varying float vSparkle;
+                ${shader.fragmentShader}
+            `.replace(
+                `#include <color_fragment>`,
+                `#include <color_fragment>
+                diffuseColor.rgb += vec3(0.6, 0.3, 1.0) * (uAudioTreble * 0.4); 
+                
+                vec3 magicColor = vec3(0.3, 0.85, 1.0);
+                diffuseColor.rgb = mix(diffuseColor.rgb, magicColor, vSparkle * 0.65);
+                diffuseColor.rgb += magicColor * vSparkle * 0.8;
+                `
+            );
+        };
+
+        const tipsMesh = new THREE.Points(tipsGeo, tipsMat);
+        fiberGroup.add(tipsMesh);
+
+        // 3D 鼠标控制器：仅在 3D 层暴露时可阻挡交互
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.autoRotate = true;
+        controls.autoRotateSpeed = 0.8;
+        controls.enablePan = false;
+        controls.minDistance = 10;
+        controls.maxDistance = 80;
+
+        raycaster = new THREE.Raycaster();
+        interactionPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+        mousePos3D = new THREE.Vector3(-1000, -1000, 0);
+        mouseVec2 = new THREE.Vector2(-1000, -1000);
+        
+        clock = new THREE.Clock();
+        isInitialized = true;
+    };
+
+    // 被主引擎每帧调用，注入共享音频数据和全局鼠标坐标
+    window.renderMemoryMode = function(bass, treble, wind, nx, ny) {
+        if (!isInitialized) return;
+        
+        controls.enabled = true;
+        const time = clock.getElapsedTime();
+        
+        // 使用透视射线处理全局归一化坐标
+        if (nx !== -1000 && ny !== -1000) {
+            mouseVec2.set(nx, ny);
+            raycaster.setFromCamera(mouseVec2, camera);
+            raycaster.ray.intersectPlane(interactionPlane, mousePos3D);
+        } else {
+            mousePos3D.set(-1000, -1000, 0);
+        }
+        
+        shaderUniforms.uMousePos.value.lerp(mousePos3D, 0.1);
+        
+        shaderUniforms.uAudioBass.value += (bass - shaderUniforms.uAudioBass.value) * 0.1;
+        shaderUniforms.uAudioTreble.value += (treble - shaderUniforms.uAudioTreble.value) * 0.1;
+        shaderUniforms.uWindForce.value += (wind - shaderUniforms.uWindForce.value) * 0.02;
+        shaderUniforms.uTime.value = time;
+
+        // 蓝紫青色调魔法萤火虫拖尾生成
+        if (mousePos3D.x !== -1000 && mousePos3D.y !== -1000) {
+            for(let k=0; k<3; k++) {
+                currentFirefly = (currentFirefly + 1) % firefliesCount;
+                
+                fPositions[currentFirefly * 3] = mousePos3D.x + (Math.random() - 0.5) * 1.5;
+                fPositions[currentFirefly * 3 + 1] = mousePos3D.y + (Math.random() - 0.5) * 1.5;
+                fPositions[currentFirefly * 3 + 2] = mousePos3D.z + (Math.random() - 0.5) * 1.5;
+                
+                fLives[currentFirefly] = 1.0;
+                fSizes[currentFirefly] = Math.random() * 3.5 + 2.0; 
+                
+                let randColor = Math.random();
+                let c;
+                if (randColor > 0.66) c = new THREE.Color(0x00ffff);
+                else if (randColor > 0.33) c = new THREE.Color(0x5555ff);
+                else c = new THREE.Color(0xcc44ff);
+                
+                fColors[currentFirefly * 3] = c.r;
+                fColors[currentFirefly * 3 + 1] = c.g;
+                fColors[currentFirefly * 3 + 2] = c.b;
+                
+                fVelocities[currentFirefly].set(
+                    (Math.random() - 0.5) * 0.08,
+                    (Math.random() * 0.06) + 0.02,
+                    (Math.random() - 0.5) * 0.08
+                );
+            }
+        }
+
+        // 萤火虫物理更新
+        for (let i = 0; i < firefliesCount; i++) {
+            if (fLives[i] > 0) {
+                fLives[i] -= (0.006 + Math.random() * 0.004); 
+                fOpacities[i] = Math.max(0, fLives[i]);
+                
+                fVelocities[i].x += -fPositions[i * 3] * 0.0001;
+                fVelocities[i].z += -fPositions[i * 3 + 2] * 0.0001;
+                
+                fVelocities[i].x += Math.sin(time * 2.0 + i) * 0.003;
+                fVelocities[i].z += Math.cos(time * 2.0 + i) * 0.003;
+                fVelocities[i].y += Math.sin(time * 1.5 + i) * 0.002;
+                
+                fVelocities[i].multiplyScalar(0.97); 
+                
+                fPositions[i * 3] += fVelocities[i].x;
+                fPositions[i * 3 + 1] += fVelocities[i].y;
+                fPositions[i * 3 + 2] += fVelocities[i].z;
+            }
+        }
+        
+        firefliesGeo.attributes.position.needsUpdate = true;
+        firefliesGeo.attributes.opacity.needsUpdate = true;
+        firefliesGeo.attributes.color.needsUpdate = true;
+        firefliesGeo.attributes.size.needsUpdate = true;
+
+        controls.update();
+        composer.render();
+    };
+
+    window.resizeMemoryMode = function(w, h) {
+        if (!isInitialized) return;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h);
+        composer.setSize(w, h);
+    };
+
+    window.disableMemoryControls = function() {
+        if (controls) controls.enabled = false;
+    };
+</script>
+
+</body>
+</html>
